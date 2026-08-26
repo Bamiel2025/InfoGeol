@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>InfoGéol — Clone InfoTerre (BRGM) : cartes géologiques, lithologie, paléogéographie, fossiles</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root{
+    --primary:#0b6e4f; --dark:#10241c; --panel:#ffffff; --bg:#eef1f4;
+    --text:#1d2430; --muted:#68707d; --border:#e3e6ea; --accent:#c9a227;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+  header{background:var(--dark);color:#eaf5ef;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;box-shadow:0 2px 8px rgba(0,0,0,.25);z-index:1200}
+  header h1{font-size:17px;font-weight:600;display:flex;align-items:center;gap:8px}
+  header .badge{font-size:10px;background:var(--accent);color:#1d2430;padding:2px 7px;border-radius:99px;font-weight:700;letter-spacing:.5px}
+  header .subtitle{font-size:11px;color:#9fc4b2}
+  .search-container{position:relative;flex:1;min-width:240px;max-width:430px}
+  .search-container input{width:100%;padding:9px 12px;border:1px solid #2e5a46;border-radius:6px;background:#1d3a2e;color:#eaf5ef;font-size:14px;outline:none}
+  .search-container input::placeholder{color:#9fc4b2}
+  .search-container input:focus{border-color:#4cae8b}
+  .search-results{position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.2);max-height:300px;overflow-y:auto;z-index:2000;display:none;margin-top:4px}
+  .search-results.show{display:block}
+  .search-result-item{padding:9px 12px;cursor:pointer;border-bottom:1px solid #f0f1f3;color:var(--text)}
+  .search-result-item:hover{background:#f2f8f5}
+  .search-result-item .label{font-weight:600;font-size:13.5px}
+  .search-result-item .context{font-size:11.5px;color:var(--muted);margin-top:2px}
+
+  #main{flex:1;display:flex;min-height:0;position:relative}
+  #mapWrap{flex:1;min-width:0;position:relative;background:#e6eaee}
+  #map{width:100%;height:100%}
+  #mapLoading{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:900;background:#fff;border-radius:99px;padding:9px 18px;font-size:13px;font-weight:600;color:var(--muted);box-shadow:0 3px 12px rgba(0,0,0,.25);pointer-events:none}
+  .leaflet-popup-content-wrapper{border-radius:8px}
+
+  aside#info{width:400px;background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;z-index:1100}
+  #tabs{display:flex;border-bottom:1px solid var(--border);background:#f7f9fa}
+  #tabs button{flex:1;padding:10px 4px;border:none;background:none;font-size:11.5px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+  #tabs button.active{color:var(--primary);border-bottom-color:var(--primary);background:#fff}
+  #tabs button.ready::after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:5px;vertical-align:2px}
+  .tabpane{flex:1;overflow-y:auto;display:none;padding:14px}
+  .tabpane.active{display:block}
+  .toppane{display:none;padding:14px}
+  .toppane.active{display:block}
+
+  .card{border:1px solid var(--border);border-radius:10px;margin-bottom:12px;overflow:hidden;background:#fff}
+  .card>h4{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--primary);background:#f4faf7;padding:8px 12px;border-bottom:1px solid #e4efe9;font-weight:700}
+  .card>.body{padding:10px 12px;font-size:13px;line-height:1.55;color:#2d3a45}
+  .placeholder{color:var(--muted);font-style:italic;font-size:13px;padding:18px 6px;text-align:center}
+
+  .unit-title{font-size:15px;font-weight:700;color:#1e293b;margin-bottom:6px}
+  .notation-badge{display:inline-block;font-family:'Courier New',monospace;font-weight:700;background:#10241c;color:#7ee2b8;padding:3px 9px;border-radius:6px;font-size:13px;margin:2px 6px 2px 0}
+  .age-badge{display:inline-block;padding:4px 11px;border-radius:99px;font-size:12px;font-weight:700;color:#1e293b;border:1px solid rgba(0,0,0,.18);margin:2px 4px 2px 0}
+  .lith-chip{display:inline-block;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;margin:3px 5px 3px 0;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+  .sci-sub{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--accent);font-weight:700;margin:10px 0 4px 0}
+  .sci-sub:first-child{margin-top:0}
+  .mini{font-size:12px;color:#41505c}
+  .motif-img{border:1px solid #d8dee4;border-radius:6px;image-rendering:pixelated;width:64px;height:36px;background:#fff}
+  .form-row{display:flex;gap:10px;align-items:flex-start;padding:7px 4px;border-bottom:1px dashed #edf0f3;cursor:pointer}
+  .form-row:hover{background:#f6fbf8}
+  .form-row:last-child{border-bottom:none}
+  .form-row .f-notation{font-family:'Courier New',monospace;font-weight:700;color:var(--primary);min-width:74px;font-size:12.5px}
+  .form-row .f-desc{font-size:11.5px;color:#41505c;line-height:1.4}
+
+  .wiki-block{display:flex;gap:10px;margin-top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px}
+  .wiki-block img{width:84px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #d8dee4;flex-shrink:0}
+  .wiki-block .w-text{font-size:11.5px;color:#334155;line-height:1.45}
+  .wiki-block .w-text a{color:#2563eb;text-decoration:none;font-weight:600;font-size:12px}
+  .wiki-block .w-text a:hover{text-decoration:underline}
+
+  .species-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
+  .specie-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .15s;position:relative}
+  .specie-card:hover{box-shadow:0 4px 12px rgba(0,0,0,.12)}
+  .specie-card img{width:100%;height:88px;object-fit:cover;border-bottom:1px solid #e2e8f0;background:#eef1f4;flex-shrink:0}
+  .specie-card .s-body{padding:6px 8px;flex:1}
+  .specie-card .s-name{font-weight:700;font-style:italic;font-size:12.5px;color:var(--primary)}
+  .specie-card .s-common{font-size:11px;color:#64748b;margin-top:1px}
+  .specie-card .s-desc{font-size:10.5px;color:#475569;margin-top:3px;line-height:1.35}
+  .specie-card .s-credit{font-size:9px;color:#94a3b8;margin-top:4px;text-align:right}
+  .specie-card .s-credit a{color:#94a3b8;text-decoration:none}
+  .specie-card .s-credit a:hover{color:var(--primary)}
+  .s-img-loading{height:88px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;background:#eef1f4;border-bottom:1px solid #e2e8f0}
+
+  .palmap-box{position:relative;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-top:6px}
+  .palmap-box img{display:block;width:100%;height:auto}
+  .palmap-loader{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#f8fafc;font-size:12px;color:var(--muted)}
+
+  .btn{display:block;text-align:center;padding:9px;border-radius:6px;text-decoration:none;font-size:13px;font-weight:600;margin-top:8px;border:1px solid transparent}
+  .btn-notice{background:var(--primary);color:#fff}
+  .btn-outline{background:#fff;color:var(--primary);border-color:var(--primary)}
+  .btn-info{background:#2563eb;color:#fff}
+  .btn:hover{filter:brightness(1.08)}
+
+  .notice-frame{width:100%;height:430px;border:1px solid var(--border);border-radius:6px;margin-top:8px;background:#f1f3f5}
+  .notice-note{font-size:10.5px;color:var(--muted);margin-top:4px}
+
+  .leaflet-layers-ctrl{background:#fff;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.2);padding:10px 12px;font-size:12.5px;max-width:235px}
+  .leaflet-layers-ctrl h5{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:6px}
+  .leaflet-layers-ctrl label{display:flex;align-items:center;gap:7px;padding:3.5px 0;cursor:pointer;white-space:nowrap}
+  .leaflet-layers-ctrl label:hover{color:var(--primary)}
+
+  /* ═══ Onglets scientifiques dans la barre du haut (chargés à la demande) ═══ */
+  #topTabs{display:flex;gap:6px;flex-wrap:wrap}
+  .top-tab{background:#1d3a2e;border:1px solid #2e5a46;border-radius:99px;padding:8px 13px;font-size:12.5px;font-weight:600;color:#eaf5ef;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;transition:background .15s,border-color .15s}
+  .top-tab:hover{background:#2e5a46;border-color:#4cae8b}
+  .top-tab.active{background:#fff;color:var(--primary);border-color:#fff}
+  .top-tab.ready::after{content:'';width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block}
+  .top-tab.active.ready::after{background:var(--primary)}
+  .top-tab.on{background:var(--accent);color:#1d2430;border-color:var(--accent)}
+  #topPanel{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:900;width:min(720px,calc(100% - 24px));max-height:min(62%,540px);background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden;animation:topSlide .18s ease-out}
+  #topPanel[hidden]{display:none}
+  @keyframes topSlide{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+  #topPanelHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;background:#f4faf7;border-bottom:1px solid #e4efe9;font-size:13px;font-weight:700;color:var(--primary)}
+  #topPanelClose{border:none;background:none;font-size:15px;cursor:pointer;color:var(--muted);padding:2px 8px;border-radius:6px;line-height:1}
+  #topPanelClose:hover{background:#eef1f4;color:var(--text)}
+  #topPanelBody{overflow-y:auto;padding:0;min-height:60px}
+
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#f3f4f6;padding:10px 18px;border-radius:8px;z-index:3000;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  .spinner{display:inline-block;width:13px;height:13px;border:2px solid #cbd5e1;border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  table.kv{width:100%;font-size:12px;border-collapse:collapse;margin:6px 0}
+  table.kv td{padding:4px 4px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  table.kv td:first-child{font-weight:600;color:#334155;width:38%}
+
+  @media(max-width:900px){
+    #main{flex-direction:column}
+    aside#info{width:100%;height:46%;border-left:none;border-top:1px solid var(--border)}
+  }
+
+  /* ═══ Infos climat (température / niveau marin) au-dessus des cartes paléo ═══ */
+  .paleo-env{display:flex;gap:8px;margin:8px 0 6px 0}
+  .paleo-env .env-item{flex:1;background:#f4faf7;border:1px solid #dcefe5;border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.4;color:#2d3a45}
+  .paleo-env .env-item b{display:block;font-size:14.5px;color:var(--primary);margin-bottom:1px}
+  .paleo-env .env-item .env-k{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:700;display:block}
+
+  /* ═══ Plein écran images (paléogéographie + fossiles) ═══ */
+  .fs-btn{position:absolute;top:8px;right:8px;z-index:5;background:rgba(16,36,28,.78);color:#fff;border:none;border-radius:6px;padding:5px 9px;font-size:13px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+  .fs-btn:hover{background:rgba(16,36,28,.95)}
+  .palmap-box:hover .fs-btn,.specie-card:hover .fs-btn{opacity:1}
+  .fs-btn.static{position:static;opacity:1;margin:4px 0 0 0;font-size:11.5px;padding:4px 8px}
+  #fsOverlay{position:fixed;inset:0;z-index:4000;background:rgba(6,14,10,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;cursor:zoom-out}
+  #fsOverlay[hidden]{display:none}
+  #fsOverlay img{max-width:96vw;max-height:82vh;object-fit:contain;border-radius:8px;box-shadow:0 8px 40px rgba(0,0,0,.6);cursor:default}
+  #fsOverlay .fs-caption{margin-top:12px;color:#dfeee6;font-size:13.5px;text-align:center;max-width:800px;line-height:1.45}
+  #fsOverlay .fs-close{position:absolute;top:16px;right:20px;background:none;border:2px solid rgba(255,255,255,.5);color:#fff;border-radius:99px;width:40px;height:40px;font-size:17px;cursor:pointer;line-height:1}
+  #fsOverlay .fs-close:hover{background:rgba(255,255,255,.12)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🪨 InfoGéol <span class="badge">clone InfoTerre</span></h1>
+  <div id="topTabs">
+    <button class="top-tab" data-pane="notice" id="topTabNotice" title="Notice explicative BRGM">📖 Notice explicative</button>
+    <button class="top-tab" data-pane="paleo" id="topTabPaleo" title="Paléogéographie">🗺️ Paléogéographie</button>
+    <button class="top-tab" data-pane="fossiles" id="topTabFossiles" title="Fossiles">🦕 Fossiles</button>
+  </div>
+  <div class="search-container">
+    <input type="search" id="searchInput" placeholder="🔍 Rechercher un lieu, une commune en France…" autocomplete="off">
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</header>
+
+<div id="main">
+  <div id="mapWrap">
+    <div id="map"></div>
+    <div id="topPanel" hidden>
+      <div id="topPanelHead">
+        <span id="topPanelTitle">—</span>
+        <button id="topPanelClose" title="Fermer">✕</button>
+      </div>
+      <div id="topPanelBody">
+        <div id="paneNotice" class="toppane"><div class="placeholder">Cliquez sur la carte, puis ouvrez cet onglet pour charger la notice explicative de la coupure.</div></div>
+        <div id="panePaleo" class="toppane"><div class="placeholder">Cliquez sur la carte, puis ouvrez cet onglet pour générer la carte paléogéographique de la formation.</div></div>
+        <div id="paneFossiles" class="toppane"><div class="placeholder">Cliquez sur la carte, puis ouvrez cet onglet pour identifier les espèces fossiles caractéristiques.</div></div>
+      </div>
+    </div>
+    <div id="mapLoading">🌍 Chargement du fond de carte…</div>
+  </div>
+  <aside id="info">
+    <div id="tabs">
+      <button id="tabBtnFormation" class="active" title="Formation géologique">🪨 Formation</button>
+      <button id="tabBtnLegend" title="Légende des coupures visibles">📜 Légende &amp; Notices</button>
+    </div>
+    <div id="paneFormation" class="tabpane active">
+      <div class="placeholder">Cliquez sur la carte ou recherchez un lieu.<br><br>
+        L'analyse interroge les services officiels du BRGM (InfoTerre) :<br>
+        formation géologique et lithologie (cet onglet).<br><br>
+        📖 <b>Notice explicative</b>, 🗺️ <b>Paléogéographie</b> et 🦕 <b>Fossiles</b><br>
+        sont disponibles via les onglets en haut de la carte — ils ne se<br>
+        chargent que lorsque vous les ouvrez.</div>
+    </div>
+    <div id="paneLegend" class="tabpane">
+      <div id="legendContent">
+        <div class="placeholder">
+          <button class="btn btn-outline" id="btnLoadLegend" style="margin:0 auto">Charger la légende dynamique<br>des formations visibles</button>
+          <div style="margin-top:10px;font-size:11.5px">Liste des unités de la légende harmonisée des cartes 1/50 000 pour l'étendue courante (service InfoTerre), avec les liens vers les notices explicatives.</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="fsOverlay" hidden>
+  <button id="fsClose" class="fs-close" title="Fermer (Échap)">✕</button>
+  <img id="fsImg" alt="image">
+  <div id="fsCaption"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+<script>
+'use strict';
+
+/* Utilitaire disponible immédiatement (utilisé dès le démarrage de la carte) */
+const $=id=>document.getElementById(id);
+
+/* ═════════════════════════════════════════════════════════════════════
+   ENDPOINTS BRGM (testés — équivalents de ceux utilisés par InfoTerre)
+   - gfi          : proxy GetFeatureInfo → formation (notation, carte, nom)
+   - custoLegend  : légende dynamique (unités + notice_url) & géométries WKT
+   - trame        : images de motifs de la légende
+   - ficheinfoterre : notices explicatives PDF
+   - geoservices  : WMS (fonds de carte) + WFS (catalogue des coupures)
+   ═════════════════════════════════════════════════════════════════════ */
+const API = {
+  wmsBase   : 'https://geoservices.brgm.fr/geologie',
+  gfi       : 'https://infoterre.brgm.fr/services/gfi',
+  custo     : 'https://infoterre.brgm.fr/services/custoLegend',
+  notices   : 'http://ficheinfoterre.brgm.fr/Notices/',
+  wfsCatalog: 'https://geoservices.brgm.fr/geologie',
+  ban       : 'https://api-adresse.data.gouv.fr',
+  wiki      : 'https://fr.wikipedia.org/api/rest_v1/page/summary/'
+};
+
+/* ═══════ Référentiel chronostratigraphique (ICS, adapté aux notations FR) ═══════ */
+const EPOCHS = [
+  {rx:'holoc[eè]ne',fr:'Holocène',ma:'0 – 0,012 Ma',color:'#FDFFB2',tMa:0,
+   paleo:'Climat actuel depuis ~11 700 ans : remontée du niveau marin (transgression flandrienne), alluvions récentes, tourbières, dépôts de pente.',
+   fossils:'Faune et flore actuelles, mammifères subfossiles, pollens, industries humaines (Mésolithique → aujourd\u2019hui).',
+   species:[
+     {n:'Bos primigenius',c:'Aurochs',d:'Grand bovidé sauvage des forêts et plaines holocènes'},
+     {n:'Cervus elaphus',c:'Cerf élaphe',d:'Cervidé commun des forêts, nombreux dans les dépôts alluviaux'},
+     {n:'Vulpes vulpes',c:'Renard roux',d:'Petit carnivore des habitats ouverts'}]},
+  {rx:'pl[eé]istoc[eè]ne',fr:'Pléistocène',ma:'0,012 – 2,58 Ma',color:'#FFF2BA',tMa:0.5,
+   paleo:'Cycles glaciaires/interglaciaires quaternaires : loess, moraines, terrasses alluviales, gélifraction en périglaciaire.',
+   fossils:'Mammifères de la mégafaune glaciaire et industries paléolithiques.',
+   species:[
+     {n:'Mammuthus primigenius',c:'Mammouth laineux',d:'Proboscidien emblématique des steppes périglaciaires'},
+     {n:'Coelodonta antiquitatis',c:'Rhinocéros laineux',d:'Rhinocéridé à pelage épais des steppes froides'},
+     {n:'Megaloceros giganteus',c:'Cerf géant (mégacéros)',d:'Cervidé géant aux bois de 3,5 m d\u2019envergure'},
+     {n:'Ursus spelaeus',c:'Ours des cavernes',d:'Ours herbivore géant des grottes karstiques'},
+     {n:'Rangifer tarandus',c:'Renne',d:'Cervidé des toundras froides, proie majeure du Paléolithique'},
+     {n:'Homo neanderthalensis',c:'Homme de Néandertal',d:'Hominidé associé aux industries moustériennes'}]},
+  {rx:'plioc[eè]ne',fr:'Pliocène',ma:'2,58 – 5,33 Ma',color:'#FFE6A0',tMa:4,
+   paleo:'Climat plus doux qu\u2019aujourd\u2019hui, mers peu profondes, dépôts marins et continentaux (sables, argiles, mollasse).',
+   fossils:'Mollusques marins proches des faunes actuelles, premiers équidés, requins géants.',
+   species:[
+     {n:'Anancus arvernensis',c:'Mastodonte d\u2019Auvergne',d:'Proboscidien aux défenses droites, très commun en Europe'},
+     {n:'Hipparion prostylum',c:'Hipparion',d:'Équidé tridactyle des savanes pliocènes'},
+     {n:'Chamaeleo andrusovi',c:'Caméléon',d:'Reptile témoignant d\u2019un climat chaud'},
+     {n:'Carcharodon hastalis',c:'Requin mako géant',d:'Grand requin des mers pliocènes'}]},
+  {rx:'mioc[eè]ne',fr:'Miocène',ma:'5,33 – 23 Ma',color:'#FCDB80',tMa:15,
+   paleo:'Orogenèse alpine active, mers molassiques (golfe du Rhône, Bassin parisien résiduel, bassin aquitain), premiers contreforts des Pyrénées et des Alpes.',
+   fossils:'Faunes des faluns (mollusques, requins, mammifères marins et terrestres).',
+   species:[
+     {n:'Otodus megalodon',c:'Mégalodon',d:'Requin géant de 15 m, dents de 18 cm'},
+     {n:'Metaxytherium medium',c:'Vache marine (sirénien)',d:'Sirénien herbivore des mers molassiques (faluns de Touraine)'},
+     {n:'Dicerorhinus schleiermacheri',c:'Rhinocéros bicorne',d:'Grand rhinocéridé des forêts miocènes (gîte de Sansan)'},
+     {n:'Gomphotherium angustidens',c:'Gomphothère',d:'Proboscidien à quatre défenses'},
+     {n:'Dinotherium giganteum',c:'Dinotherium',d:'Proboscidien géant aux défenses recourbées vers le bas'},
+     {n:'Turritella terebra',c:'Turritelle',d:'Gastéropode à coquille turriculée très abondant dans les faluns'}]},
+  {rx:'oligoc[eè]ne',fr:'Oligocène',ma:'23 – 33,9 Ma',color:'#EEC074',tMa:30,
+   paleo:'Rifts continentaux (Limagne, fossé rhénan), mers restreintes et lagunes, lacs et dépôts détritiques post-alpins.',
+   fossils:'Mammifères des « gypses de Montmartre », rongeurs, ostracodes lacustres.',
+   species:[
+     {n:'Anoplotherium commune',c:'Anoplothère',d:'Ongulé semi-aquatique décrit par Cuvier à Montmartre'},
+     {n:'Palaeotherium magnum',c:'Paléothère',d:'Équidé primitif des forêts oligocènes'},
+     {n:'Entelodon magna',c:'Entélodonte',d:'« Cochon de l\u2019enfer », omnivore géant redoutable'},
+     {n:'Theridomys',c:'Rongeur',d:'Rongeur endémique des lacs oligocènes d\u2019Europe'}]},
+  {rx:'[eé]oc[eè]ne',fr:'Éocène',ma:'33,9 – 56 Ma',color:'#F3A663',tMa:50,
+   paleo:'Climat très chaud, mers épicontinentales peu profondes (Paris, Aquitaine), transgressions sur le socle, lagunes évaporitiques (gypse).',
+   fossils:'Nummulites (grands foraminifères), oursins, mollusques du Lutétien, premiers périssodactyles.',
+   species:[
+     {n:'Nummulites laevigatus',c:'Nummulites',d:'Grand foraminifère lenticulaire « pierre à monnaie », calcaire grossier de Paris'},
+     {n:'Nummulites variolarius',c:'Nummulites',d:'Espèce caractéristique de la pierre à bâtir du Bassin parisien'},
+     {n:'Campanile giganteum',c:'Gastéropode géant',d:'Plus grand gastéropode fossile connu (60 cm), Eocene de France'},
+     {n:'Pristichampsus rollinatus',c:'Crocodilien',d:'Crocodile terrestre des lagunes éocènes'},
+     {n:'Palaeotherium magnum',c:'Paléothère',d:'Équidé primitif emblématique des gypses de Montmartre'},
+     {n:'Assilina granulosa',c:'Assiline',d:'Grand foraminifère discoïdal des calcaires éocènes du midi'}]},
+  {rx:'pal[eé]oc[eè]ne',fr:'Paléocène',ma:'56 – 66 Ma',color:'#F8C986',tMa:60,
+   paleo:'Début de l\u2019ère cénozoïque après l\u2019extinction K-Pg, mers chaudes peu profondes, premiers bassins sédimentaires tertiaires.',
+   fossils:'Foraminifères, mollusques de type moderne, premiers mammifères placentaires.',
+   species:[
+     {n:'Turritella',c:'Turritelle',d:'Gastéropode marin commun des sables thanétiens'},
+     {n:'Ostrea bellovacina',c:'Huître',d:'Huître plate du Paléocène de la bordure parisienne'},
+     {n:'Arctocyon',c:'Arctocyon',d:'Premier mammifère placentaire de grande taille, omnivore'}]},
+  {rx:'cr[eé]tac[eé] sup[eé]rieur|s[eé]nonien|campanien|maastrichtien|santonien|coniacien|turonien|c[eé]nomanien',fr:'Crétacé supérieur',ma:'100,5 – 66 Ma',color:'#7FC64E',tMa:85,
+   paleo:'Niveau marin maximal : plate-forme de la craie (mers épicontinentales), flyschs alpins et pyrénéens, récifs à rudistes au sud.',
+   fossils:'Ammonites, bélemnites, rudistes, oursins de la craie, dinosaures (jusqu\u2019à l\u2019extinction K-Pg).',
+   species:[
+     {n:'Micraster coranguinum',c:'Oursin (micraster)',d:'Oursin irrégulier emblématique de la craie, indicateur biostratigraphique'},
+     {n:'Belemnitella mucronata',c:'Bélemnite',d:'Rostre de céphalopode très abondant à la base des craies'},
+     {n:'Pachydiscus neubergicus',c:'Ammonite',d:'Grande ammonite de la fin du Crétacé (zone du Maastrichtien)'},
+     {n:'Inoceramus',c:'Bivalve géant',d:'Bivalve à coquille prismatique des mers crayeuses'},
+     {n:'Rhabdodon priscus',c:'Dinosaure (hadrosaure nain)',d:'Ornithopode du sud de la France, gisements du Maastrichtien'}]},
+  {rx:'cr[eé]tac[eé] inf[eé]rieur|albien|aptien|barr[eé]mien|hauterivien|valanginien|berriasien|urgonien',fr:'Crétacé inférieur',ma:'145 – 100,5 Ma',color:'#9FD666',tMa:115,
+   paleo:'Transgressions marines sur plate-forme carbonatée : masses urgoniennes (Jura, Provence), calcaires bioclastiques, marnes bleues.',
+   fossils:'Rudistes constructeurs de récifs, ammonites de l\u2019Aptien, oursins urgéniens.',
+   species:[
+     {n:'Toxaster retusus',c:'Oursin (toxaster)',d:'Oursin irrégulier emblématique des calcaires urgoniens (Aptien)'},
+     {n:'Requienia ammonites',c:'Rudiste',d:'Rudiste récifal en spirale, constructeur des plates-formes urgoniennes'},
+     {n:'Deshayesites forbesi',c:'Ammonite',d:'Ammonite-guide du Bédoulien (Aptien inférieur)'},
+     {n:'Orbitolina discoidea',c:'Foraminifère (orbitoline)',d:'Grand foraminifère conique des calcaires urgoniens'},
+     {n:'Barremites difficilis',c:'Ammonite',d:'Ammonite du Barrémien de Provence'},
+     {n:'Hoplites dentatus',c:'Ammonite',d:'Ammonite de l\u2019Albien, zone dentata'}]},
+  {rx:'cr[eé]tac[eé]',fr:'Crétacé',ma:'145 – 66 Ma',color:'#7FC64E',tMa:100,
+   paleo:'Niveau marin maximal ; plates-formes carbonatées, craie pélagique, flyschs d\u2019avant-pays alpin et pyrénéen.',
+   fossils:'Ammonites, bélemnites, rudistes, dinosaures, reptiles marins.',
+   species:[
+     {n:'Deshayesites forbesi',c:'Ammonite',d:'Ammonite de l\u2019Aptien inférieur'},
+     {n:'Toxaster retusus',c:'Oursin',d:'Oursin des plates-formes urgoniennes'},
+     {n:'Micraster coranguinum',c:'Oursin',d:'Oursin de la craie (Crétacé supérieur)'}]},
+  {rx:'jurassique sup[eé]rieur|malm|portlandien|kimm[eé]ridgien|oxfordien',fr:'Jurassique supérieur',ma:'145 – 163 Ma',color:'#A6DCC5',tMa:155,
+   paleo:'Haut-fond et plate-forme carbonatée : calcaires coralliens, marnes oxfordiennes, lagons à évaporites.',
+   fossils:'Ammonites du Malm, huîtres, oursins, coraux, ptérosaures, ichthyosaures.',
+   species:[
+     {n:'Perisphinctes plicatilis',c:'Ammonite',d:'Ammonite de l\u2019Oxfordien à côtes dichotomes'},
+     {n:'Exogyra virgula',c:'Huître',d:'Huître en virgule caractéristique du Kimméridgien'},
+     {n:'Aulacostephanus mutatus',c:'Ammonite',d:'Ammonite subboréale du Kimméridgien'},
+     {n:'Rhabdosteus',c:'Oursin',d:'Oursin régulier des calcaires coralliens'}]},
+  {rx:'jurassique moyen|dogger|bajocien|callovien|athonien|bathonien|aal[eé]nien',fr:'Jurassique moyen',ma:'163 – 175 Ma',color:'#72BDB4',tMa:170,
+   paleo:'Plate-forme carbonatée téthysienne : oolithes, calcaires à spongiaires et polypiers, marnes de bas-fond.',
+   fossils:'Ammonites des oolithes, brachiopodes, bélemnites, dinosauriens sauropodes.',
+   species:[
+     {n:'Stephanoceras humphriesianum',c:'Ammonite',d:'Ammonite zone du Bajocien supérieur, très répandue'},
+     {n:'Parkinsonia parkinsoni',c:'Ammonite',d:'Ammonite ornée du Bajocien et Callovien'},
+     {n:'Rhynchonella decorata',c:'Brachiopode',d:'Brachiopode commun des calcaires oolithiques'},
+     {n:'Belemnites giganteus',c:'Bélemnite géante',d:'Céphalopode nageur aux rostres massifs'},
+     {n:'Teloceras blagdeni',c:'Ammonite',d:'Ammonite à côtes aiguës du Bathonien'}]},
+  {rx:'jurassique inf[eé]rieur|lias|hettangien|sin[eé]murien|pliensbachien|toarcien',fr:'Jurassique inférieur (Lias)',ma:'175 – 201 Ma',color:'#42AED0',tMa:190,
+   paleo:'Transgression marine post-triasique : marnes noires anoxiques (source de pétrole), calcaires à ammonites, bassins subsidents.',
+   fossils:'Ammonites du Toarcien, bélemnites, ichthyosaures, plésiosaures.',
+   species:[
+     {n:'Hildoceras bifrons',c:'Ammonite',d:'Ammonite zone « bifrons » du Toarcien, fossile emblématique du Lias'},
+     {n:'Dactylioceras commune',c:'Ammonite',d:'Ammonite très abondante des marnes noires du Toarcien'},
+     {n:'Harpoceras falciferum',c:'Ammonite',d:'Grande ammonite à costulation fine du Toarcien inférieur'},
+     {n:'Amaltheus margaritatus',c:'Ammonite',d:'Ammonite caractéristique du Pliensbachien'},
+     {n:'Arietites bucklandi',c:'Ammonite',d:'Ammonite géante du Sinémurien (zone bucklandi)'},
+     {n:'Ichthyosaurus communis',c:'Ichtyosaure',d:'Reptile marin piscivore aux dents coniques'},
+     {n:'Eoderoceras aculeatum',c:'Ammonite',d:'Ammonite du Sinémurien inférieur'}]},
+  {rx:'jurassique',fr:'Jurassique',ma:'201 – 145 Ma',color:'#34B2C9',tMa:180,
+   paleo:'Plate-forme carbonatée téthysienne et épandages marneux, mers épicontinentales peu profondes.',
+   fossils:'Ammonites, bélemnites, brachiopodes, reptiles marins, coraux.',
+   species:[
+     {n:'Stephanoceras humphriesianum',c:'Ammonite',d:'Ammonite du Bajocien (Jurassique moyen)'},
+     {n:'Perisphinctes plicatilis',c:'Ammonite',d:'Ammonite du Malm (Jurassique supérieur)'},
+     {n:'Rhynchonella decorata',c:'Brachiopode',d:'Brachiopode des calcaires oolithiques'}]},
+  {rx:'trias|rh[eé]tien|keuper|muschelkalk|buntsandstein|carnien|ladinien|anisien',fr:'Trias',ma:'252 – 201 Ma',color:'#B1568F',tMa:230,
+   paleo:'Rifting post-varisque, climat aride : grès rouges fluviatiles (Buntsandstein), mers peu profondes (Muschelkalk), évaporites (Keuper).',
+   fossils:'Bivalves, conodontes, ammonites cératites, empreintes de pas de reptiles (chirothères), premiers dinosaures.',
+   species:[
+     {n:'Ceratites nodosus',c:'Cératite',d:'Ammonite à sutures céritiques du Muschelkalk'},
+     {n:'Encrinus liliiformis',c:'Lis de mer (crinoïde)',d:'Crinoïde très abondant dans les calcaires coquilliers'},
+     {n:'Placodus',c:'Placodonte',d:'Reptile marin à dents broyeuses du Trias moyen'},
+     {n:'Tanystropheus',c:'Reptile à long cou',d:'Archosauromorphe au cou démesuré, milieu côtier'}]},
+  {rx:'permien|autunien|saxonien|rothliegend|zeyechstein',fr:'Permien',ma:'299 – 252 Ma',color:'#F04028',tMa:280,
+   paleo:'Érosion de la chaîne varisque, bassins intracontinentaux rouges, volcanisme acide (rhyolites) et aridité croissante.',
+   fossils:'Conifères, Callipteris, ichnites de reptiles, rares insectes et amphibiens continentaux.',
+   species:[
+     {n:'Callipteris zeilleri',c:'Ptéridosperme',d:'Feuillage fossile caractéristique du Permien d\u2019Autun'},
+     {n:'Walchia piniformis',c:'Conifère primitif',d:'Conifère adapté aux environnements arides du Permien'},
+     {n:'Sphenophyllum emarginatum',c:'Sphénophylle',d:'Plante à nœuds articulés des berges permienes'}]},
+  {rx:'carbonif[eè]re|houlle|houill|st[eé]phanien|westphalien|namurien|vis[eé]en|tournaisien',fr:'Carbonifère',ma:'359 – 299 Ma',color:'#67A599',tMa:310,
+   paleo:'Orogenèse varisque : bassins houillers d\u2019avant-pays, marécages équatoriaux forestiers, plissement des séries.',
+   fossils:'Lépidodendrons, sigillaires, Calamites, fougères à graines, goniatites marines.',
+   species:[
+     {n:'Lepidodendron aculeatum',c:'Lépidodendron',d:'Arbre à écorce écailleuse des forêts houillères (30 m)'},
+     {n:'Sigillaria elegans',c:'Sigillaire',d:'Arbre à écorce striée de coussinets foliaires'},
+     {n:'Calamites cistii',c:'Calamites',d:'Prêle géante des rivages marécageux'},
+     {n:'Neuropteris gigantea',c:'Fougère à graines',d:'Feuillage penné caractéristique des toits de veines de charbon'},
+     {n:'Anthracosauria',c:'Reptiliomorphe',d:'Amphibien/reptile des marais houillers (Autun, Commentry)'},
+     {n:'Meganeura monyi',c:'Libellule géante',d:'Protodonata d\u2019environ 70 cm, gisement de Commentry (Allier)'},
+     {n:'Goniatites crenistria',c:'Goniatite',d:'Ammonoïde marin des calcaires du Tournaisien'}]},
+  {rx:'d[eé]vonien|dinantien|giv[eé]tien|frasien|famennien|emisien|eifelien',fr:'Dévonien',ma:'419 – 359 Ma',color:'#CB8C37',tMa:390,
+   paleo:'Récifs coralliens et bassins schisteux, mers tropicales sur la marge gondwanienne.',
+   fossils:'Trilobites, brachiopodes, coraux tabulés/rugueux, premiers ammonoïdes, poissons cuirassés.',
+   species:[
+     {n:'Phacops latifrons',c:'Trilobite',d:'Trilobite à gros yeux globuleux du Dévonien (Boulonnais, Ardenne)'},
+     {n:'Atrypa reticularis',c:'Brachiopode',d:'Brachiopode à coquille réticulée très commun'},
+     {n:'Spirifer mediotextus',c:'Brachiopode',d:'Brachiopode à commissure spirale des récifs dévoniens'},
+     {n:'Favosites',c:'Coraux tabulés',d:'« Corail rayon de miel » des constructions récifales'}]},
+  {rx:'silurien|landoverien|wenlock|ludlow|pridoli',fr:'Silurien',ma:'444 – 419 Ma',color:'#A3DB70',tMa:430,
+   paleo:'Mers calmes peu profondes, anoxie périodique à l\u2019origine des schistes noirs.',
+   fossils:'Graptolites, trilobites, brachiopodes, premiers poissons.',
+   species:[
+     {n:'Monograptus',c:'Graptolite',d:'Colonie planctonique monobranche des schistes noirs'},
+     {n:'Homalonotus',c:'Trilobite',d:'Grand trilobite lisse des mers siluriennes armoricaines'}]},
+  {rx:'ordovicien|tremadocien|floien|dapingien|darriwilien|sandbien|katien|hirnantien',fr:'Ordovicien',ma:'487 – 444 Ma',color:'#009270',tMa:450,
+   paleo:'Plate-forme marine gondwanienne, glaciation tardive (Hirnantien), volcanisme sous-marin (Armorique).',
+   fossils:'Graptolites, trilobites, brachiopodes, crinoïdes, nautiles orthocères.',
+   species:[
+     {n:'Orthoceras regulare',c:'Nautile droit',d:'Céphalopode à coquille conique droite des calcaires ordoviciens'},
+     {n:'Neseuretus trinucleoides',c:'Trilobite',d:'Trilobite à tête frangée caractéristique de l\u2019Ordovicien armoricain'},
+     {n:'Didymograptus',c:'Graptolite',d:'Colonie à deux branches des schistes noirs'},
+     {n:'Lingula armoricana',c:'Brachiopode',d:'Brachiopode inarticulé à coquille chitineuse'}]},
+  {rx:'cambrien|trilobite|briov[eé]rien|acadien',fr:'Cambrien',ma:'539 – 487 Ma',color:'#7FA056',tMa:490,
+   paleo:'Mers peu profondes sur un Gondwana en dérive, explosion de la biodiversité squelettique.',
+   fossils:'Trilobites, archéocyathes (premiers récifs), brachiopodes inarticulés.',
+   species:[
+     {n:'Paradoxides davidis',c:'Trilobite',d:'Grand trilobite du Cambrien moyen de la Montagne Noire'},
+     {n:'Eodiscus',c:'Trilobite',d:'Petit trilobite agnostide du Cambrien'},
+     {n:'Archaeocyatha',c:'Archéocyathe',d:'Premiers organismes constructeurs de récifs du Cambrien'}]},
+  {rx:'pr[eé]cambrien|prot[eé]rozo[iï]que|arch[eé]en|cadomien|panafricain|[eé]ruptif|m[eé]tamorph',fr:'Précambrien',ma:'> 539 Ma',color:'#F0047F',tMa:null,
+   paleo:'Socle cristallin profond : granites, gneiss, migmatites hérités des orogenèses cadomienne et varisque.',
+   fossils:'Stromatolites, microfossiles (rares en France métropolitaine).',
+   species:[
+     {n:'Stromatolithes',c:'Stromatolithe',d:'Tapis calcaire à cyanobactéries, plus anciens fossiles du vivant'}]}
+];
+
+/* ═══ Repères paléoenvironnementaux approximatifs (moyennes globales,
+   relatives à aujourd\u2019hui — proxies δ18O et courbes eustatiques) ═══ */
+const PALEO_ENV={
+  'Holocène':{temp:'≈ 14 °C (climat actuel)',sea:'≈ 0 m (niveau actuel)'},
+  'Pléistocène':{temp:'−8 °C (glaciaires) à +2 °C (interglaciaires)',sea:'−120 m en période glaciaire, +4 à +6 m aux interglaciaires'},
+  'Pliocène':{temp:'≈ +2 à +3 °C',sea:'≈ +10 à +25 m'},
+  'Miocène':{temp:'≈ +3 à +4 °C',sea:'≈ +25 à +40 m'},
+  'Oligocène':{temp:'≈ +2 à +3 °C (calotte antarctique dès ~34 Ma)',sea:'≈ +20 à +30 m'},
+  'Éocène':{temp:'≈ +6 à +8 °C (optimum climatique, pas de calottes)',sea:'≈ +50 à +70 m'},
+  'Paléocène':{temp:'≈ +4 à +5 °C',sea:'≈ +40 à +60 m'},
+  'Crétacé supérieur':{temp:'≈ +4 à +6 °C',sea:'≈ +100 à +170 m (transgression maximale)'},
+  'Crétacé inférieur':{temp:'≈ +3 à +5 °C',sea:'≈ +80 à +120 m'},
+  'Crétacé':{temp:'≈ +4 à +6 °C',sea:'≈ +100 à +170 m'},
+  'Jurassique supérieur':{temp:'≈ +3 à +5 °C',sea:'≈ +75 à +100 m'},
+  'Jurassique moyen':{temp:'≈ +3 à +5 °C',sea:'≈ +75 m'},
+  'Jurassique inférieur (Lias)':{temp:'≈ +3 à +4 °C',sea:'≈ +75 à +100 m (transgression du Lias)'},
+  'Jurassique':{temp:'≈ +3 à +5 °C',sea:'≈ +75 à +100 m'},
+  'Trias':{temp:'≈ +4 à +6 °C (climat globalement chaud et aride)',sea:'≈ +30 à +50 m (niveau globalement bas)'},
+  'Permien':{temp:'≈ +1 à +2 °C (glaciation du Permien tardif)',sea:'niveau bas, ≈ −20 m (glaciation terminale)'},
+  'Carbonifère':{temp:'≈ −2 à +2 °C (glaciation du Gondwana)',sea:'niveau bas, ≈ −20 m (glacio-eustatisme)'},
+  'Dévonien':{temp:'≈ +2 à +4 °C',sea:'≈ +40 à +60 m'},
+  'Silurien':{temp:'≈ +2 à +3 °C',sea:'≈ +40 à +60 m'},
+  'Ordovicien':{temp:'≈ +4 à +5 °C (glaciation hirnantienne vers −5 °C)',sea:'≈ +100 à +150 m, chute brutale lors de la glaciation'},
+  'Cambrien':{temp:'≈ +5 à +7 °C (effet de serre généralisé)',sea:'≈ +100 à +200 m'},
+  'Précambrien':{temp:'très variable ; épisodes « Terre boule de neige » (jusqu\u2019à −50 °C)',sea:'très variable, généralement élevé'}
+};
+
+/* ═══════ Base de connaissances lithologiques (FR → description, couleur, Wikipédia) ═══════ */
+const LITHO = [
+  {rx:'alluvion|alluviol|terrasses? alluvial|cailloutis',nom:'Alluvions',color:'#B4A06E',
+   desc:'Dépôts de cours d\u2019eau : sables, graviers, galets lités. Nappes phréatiques de premier ordre.',wiki:'Alluvion'},
+  {rx:'limons? de d[eé]bordement|limons?|argiles? limoneus',nom:'Limons',color:'#E8D5A3',
+   desc:'Sédiments fins déposés par débordement fluvial ou dégradation éolienne des roches.',wiki:'Limon (sédiment)'},
+  {rx:'lœss|loess|lehm',nom:'Lœss',color:'#FFEBB0',
+   desc:'Poussière silteuse d\u2019origine éolienne, déposée en contexte périglaciaire (Pléistocène).',wiki:'Lœss'},
+  {rx:'moraine|dépôts? glaciair|blocs? erratique|till',nom:'Moraines',color:'#CBB99A',
+   desc:'Dépôts hétérométriques non stratifiés d\u2019origine glaciaire (glaciations quaternaires alpines).',wiki:'Moraine'},
+  {rx:'tourbe',nom:'Tourbe',color:'#6B4F2C',
+   desc:'Accumulation végétale en milieu marécageux saturé d\u2019eau, riche en matière organique.',wiki:'Tourbe'},
+  {rx:'sables?|sableux|sabliers',nom:'Sables',color:'#FFD98A',
+   desc:'Grains détritiques (quartz) : fluviatiles, éoliens ou marins. Réservoirs aquifères.',wiki:'Sable'},
+  {rx:'grès|gréseux',nom:'Grès',color:'#D9A066',
+   desc:'Sables cimentés (silice, calcite). Milieux fluviatiles à marins peu profonds.',wiki:'Grès'},
+  {rx:'dolomie|calcaires? dolomit',nom:'Dolomie',color:'#B8C4A0',
+   desc:'Carbonate double Ca-Mg, milieux de plate-forme restreinte/évaporitique.',wiki:'Dolomite (roche)'},
+  {rx:'craie',nom:'Craie',color:'#F2F2F2',
+   desc:'Calcaire pélagique blanc à coccolithes, mers chaudes profondes du Crétacé supérieur.',wiki:'Craie'},
+  {rx:'r[eé]cif|rudiste|urgon|polypier|corallien',nom:'Calcaire récifal',color:'#9DC3E6',
+   desc:'Construction biogène : coraux, rudistes, plate-forme chaude peu profonde.',wiki:'Récif'},
+  {rx:'calcaire|carbons? de calcium|oolith|calcschiste',nom:'Calcaire',color:'#8FAADC',
+   desc:'Roche carbonatée : plates-formes marines, lagons, récifs. Karsts et cavernes.',wiki:'Calcaire'},
+  {rx:'marno-?calcaire|marnes?|argilo-?calcaire',nom:'Marne',color:'#C6B7A0',
+   desc:'Mélange argile/carbonate, déposé en milieu marin calme ou lacustre.',wiki:'Marne (roche)'},
+  {rx:'argiles?|pélite|schistes? argileux|glaises?',nom:'Argile',color:'#C55A11',
+   desc:'Sédiment fin de milieu calme : plate-forme, lagune, bassin. Imperméable.',wiki:'Argile'},
+  {rx:'schistes?|phyllade|ardoise',nom:'Schiste',color:'#7F7FA0',
+   desc:'Roche métamorphique de bas degré à foliation fine (bassins plissés paléozoïques).',wiki:'Schiste'},
+  {rx:'quartzite|quartzophyllade',nom:'Quartzite',color:'#E0DCD3',
+   desc:'Grès recristallisé par métamorphisme, très résistant.',wiki:'Quartzite'},
+  {rx:'conglomérat|poudingue|brèche',nom:'Conglomérat',color:'#A6805C',
+   desc:'Galets cimentés (haute énergie) : torrents, pieds de falaise, karsts effondrés.',wiki:'Conglomérat (géologie)'},
+  {rx:'flysch|turbidite|grauwacke',nom:'Flysch',color:'#5B9B8A',
+   desc:'Ensemble détritique rythmique (grès/marnes) de bassin d\u2019avant-pays orogénique.',wiki:'Flysch'},
+  {rx:'molasse',nom:'Molasse',color:'#E3B778',
+   desc:'Dépôts détritiques d\u2019érosion des chaînes alpines (Miocène), grès et marnes.',wiki:'Molasse (géologie)'},
+  {rx:'granite|granitique|granitoïde|leucogranite',nom:'Granite',color:'#D65B8A',
+   desc:'Roche magmatique plutonique acide : racine des chaînes de montagnes (socle varisque).',wiki:'Granite'},
+  {rx:'basalte|basaltique|volcanique|laves?|tufs? volcan|pouzolane|andésite|phonolite|trachyte',nom:'Volcanite',color:'#4C4C5E',
+   desc:'Roche volcanique (basalte et dérivés) : volcans récents du Massif central, fissures rifts.',wiki:'Basalte'},
+  {rx:'gneiss|migmatite|amphibolite|[eé]clogite|micaschiste',nom:'Gneiss',color:'#8E6BB0',
+   desc:'Socle métamorphique de haut degré (Protérozoïque/Paléozoïque), rubané, plissé.',wiki:'Gneiss'},
+  {rx:'gypse|[eé]vaporite|sel gemme|anhydrite',nom:'Évaporites',color:'#F2C2C2',
+   desc:'Précipitation de sels en lagunes/lacs confinés sous climat aride (Trias, Éocène).',wiki:'Évaporite'}
+];
+
+/* ═══════ Carte & couches ═══════ */
+const map = L.map('map',{center:[46.6,2.45],zoom:6});
+
+/* Fond de base : pré-vérification silencieuse avant affichage, puis bascule
+   automatique si un serveur bloque — pour ne jamais afficher de tuile d'erreur
+   (ex. « 403 Access Blocked ») au démarrage. */
+const BASE_SOURCES=[
+  {name:'OpenStreetMap',url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',attr:'© OpenStreetMap'},
+  {name:'CARTO Clair',url:'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',attr:'© CARTO © OpenStreetMap'},
+  {name:'IGN Plan',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',attr:'© IGN — Géoportail'},
+  {name:'Esri Topo',url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',attr:'© Esri'}
+];
+const BLANK_TILE='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+function baseTileUrl(k){
+  const c=map.getCenter(),z=map.getZoom()||6;
+  return L.Util.template(BASE_SOURCES[k%BASE_SOURCES.length].url,{z,
+    x:Math.floor((c.lng+180)/360*Math.pow(2,z)),
+    y:Math.floor((1-Math.log(Math.tan(c.lat*Math.PI/180)+1/Math.cos(c.lat*Math.PI/180))/Math.PI)/2*Math.pow(2,z)),
+    r:''});
+}
+let baseLayer=null,baseIdx=0,baseErrs=0,baseLoadedOk=false;
+/* Sonde par <img> (et non fetch) : fonctionne aussi depuis une page file://
+   où fetch est bloqué par CORS (origine opaque). */
+function _probeTile(url,ms=4000){
+  return new Promise(res=>{
+    const img=new Image();let done=false,t;
+    const finish=ok=>{if(done)return;done=true;clearTimeout(t);img.onload=img.onerror=null;res(ok);};
+    t=setTimeout(()=>finish(false),ms);
+    img.onload=()=>finish(img.complete&&img.naturalWidth>0);
+    img.onerror=()=>finish(false);
+    img.referrerPolicy='no-referrer';
+    img.src=url;
+  });
+}
+/* Sonde les sources en parallèle et choisit la première fonctionnelle dans
+   l'ordre de préférence (la sonde de tuile est faite sur la tuile centrale). */
+async function _pickFirstWorking(from=0){
+  const res=await Promise.all(
+    BASE_SOURCES.map((_,k)=>k>=from?_probeTile(baseTileUrl(k)):Promise.resolve(false)));
+  for(let k=from;k<BASE_SOURCES.length;k++)if(res[k])return k;
+  return null;
+}
+function setBase(i,quiet){
+  if(baseLayer)map.removeLayer(baseLayer);
+  baseIdx=i%BASE_SOURCES.length;baseErrs=0;baseLoadedOk=false;
+  const s=BASE_SOURCES[baseIdx];
+  baseLayer=L.tileLayer(s.url,{attribution:s.attr+' | Données : <a href="http://infoterre.brgm.fr" target="_blank">BRGM / InfoTerre</a>',
+    maxZoom:19,opacity:0.35,referrerPolicy:'no-referrer',errorTileUrl:BLANK_TILE});
+  baseLayer.on('tileerror',async()=>{
+    baseErrs++;
+    if(baseErrs<40){
+      const k=await _pickFirstWorking(baseIdx+1);
+      if(k!=null){
+        baseErrs=41; /* évite de retester pendant la bascule */
+        if(!quiet)toast('Fond de carte indisponible ('+s.name+') → '+BASE_SOURCES[k].name);
+        setBase(k,true);
+        return;
+      }
+      if(baseErrs===2&&!quiet)toast('Fonds de carte instables — réessayez dans un instant.');
+    }
+  });
+  baseLayer.on('tileload',()=>{baseLoadedOk=true;});
+  baseLayer.addTo(map).bringToBack();
+}
+(async function initBase(){
+  /* Sonde en parallèle toutes les sources, dans l'ordre de préférence :
+     on ne montre que la première source qui répond réellement, sans afficher
+     de tuile d'erreur « 403 Access Blocked » au démarrage. */
+  let idx=await _pickFirstWorking(0);
+  if(idx==null)idx=0;
+  setBase(idx,true);
+  const ld=$('mapLoading');if(ld)ld.remove();
+})();
+map.on('baselayerchange',()=>{if(baseLayer)baseLayer.bringToBack();});
+
+/* Variables d'état couche satellite (déclarées avant setActiveGeo) */
+let satLayer=null;
+
+const GEO_LAYERS = [
+  {id:'scan50h',name:'Carte 1/50 000 harmonisée',layer:'SCAN_H_GEOL50'},
+  {id:'scan50', name:'Carte 1/50 000 papier',layer:'SCAN_D_GEOL50'},
+  {id:'scan250',name:'Carte 1/250 000',layer:'SCAN_F_GEOL250'},
+  {id:'scan1m', name:'Carte 1/1 000 000',layer:'SCAN_F_GEOL1M'}
+];
+let activeGeo=null, activeGeoDef=null, lithoOverlay=null, clickMarker=null, formationHl=null;
+
+function setActiveGeo(def){
+  activeGeoDef=def;
+  if(activeGeo) map.removeLayer(activeGeo);
+  activeGeo=L.tileLayer.wms(API.wmsBase,{
+    layers:def.layer, format:'image/png', transparent:true, version:'1.1.1',
+    attribution:'© BRGM', opacity:0.82, referrerPolicy:'no-referrer', errorTileUrl:BLANK_TILE
+  });
+  activeGeo._warned403=false;
+  activeGeo.on('tileerror',()=>{
+    if(!activeGeo._warned403){
+      activeGeo._warned403=true;
+      toast('Accès refusé (403) sur la couche '+def.layer+' — vérifiez le réseau / réessayez.',4200);
+    }
+  });
+  activeGeo.addTo(map);
+  document.querySelectorAll('.geo-layer-radio').forEach(r=>r.checked=(r.value===def.id));
+}
+
+const LayerCtrl=L.Control.extend({
+  options:{position:'topright'},
+  onAdd(){
+    const div=L.DomUtil.create('div','leaflet-layers-ctrl');
+    div.innerHTML='<h5>🗺️ Couches géologiques</h5>'+
+      GEO_LAYERS.map(l=>`<label><input type="radio" class="geo-layer-radio" name="geolayer" value="${l.id}" ${l.id==='scan50h'?'checked':''}> ${l.name}</label>`).join('')+
+       `<hr style="margin:7px 0;border:none;border-top:1px solid #eee">
+        <label><input type="checkbox" id="chkSat"> 🛰️ Image satellite</label>
+        <label><input type="checkbox" id="chkLitho"> Lithologie simple 1M</label>`;
+    L.DomEvent.disableClickPropagation(div);
+    div.querySelectorAll('input[name="geolayer"]').forEach(r=>{
+      r.addEventListener('change',()=>{const l=GEO_LAYERS.find(x=>x.id===r.value);if(l)setActiveGeo(l);});
+    });
+    div.querySelector('#chkSat').addEventListener('change',e=>toggleSatelliteLayer(e.target.checked));
+    div.querySelector('#chkLitho').addEventListener('change',e=>{
+      if(e.target.checked){lithoOverlay=L.tileLayer.wms(API.wmsBase,{layers:'LITHO_1M_SIMPLIFIEE',format:'image/png',transparent:true,version:'1.1.1',opacity:0.5}).addTo(map);}
+      else if(lithoOverlay){map.removeLayer(lithoOverlay);lithoOverlay=null;}
+    });
+    return div;
+  }
+});
+map.addControl(new LayerCtrl());
+
+setActiveGeo(GEO_LAYERS[0]);
+
+/* ═══════ Couche satellite (comparaison avec la carte géologique) ═══════
+   Placée dans un pane dédié « satPane » (z-index 250) : au-dessus du fond de
+   plan (tilePane, z=200) et sous la couche géologique translucide
+   (overlayPane, z=400) — la carte géologique à 82 % d'opacité laisse donc
+   voir le satellite par transparence.
+   Sources essayées dans l'ordre avec bascule automatique en cas d'échec ;
+   pas d'errorTileUrl (une tuile de substitution déclencherait 'tileload' et
+   masquerait les échecs). */
+const SAT_SOURCES=[
+  {name:'Satellite Esri',url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',attr:'© Esri, Maxar, Earthstar Geographics'},
+  {name:'Satellite Google',url:'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',attr:'© Google'},
+  {name:'Satellite IGN',url:'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/jpeg&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',attr:'© IGN — Géoportail'}
+];
+let satSrcIdx=0,satGotTile=false,satErrs=0,satTried=0,satTimer=null,satEnabled=false;
+function toggleSatelliteLayer(on){
+  satEnabled=on;
+  if(!on){
+    if(satTimer){clearTimeout(satTimer);satTimer=null;}
+    if(satLayer){map.removeLayer(satLayer);satLayer=null;}
+    return;
+  }
+  satTried=0;
+  createSatellite();
+}
+function createSatellite(){
+  if(!satEnabled)return;
+  if(satLayer){map.removeLayer(satLayer);satLayer=null;}
+  if(satTimer){clearTimeout(satTimer);satTimer=null;}
+  let pane=map.getPane('satPane');
+  if(!pane){pane=map.createPane('satPane');pane.style.zIndex=250;}
+  const s=SAT_SOURCES[satSrcIdx%SAT_SOURCES.length];
+  satGotTile=false;satErrs=0;
+  satLayer=L.tileLayer(s.url,{attribution:s.attr,maxZoom:19,pane:'satPane',referrerPolicy:'no-referrer'}).addTo(map);
+  satLayer.on('tileload',()=>{satGotTile=true;if(satTimer){clearTimeout(satTimer);satTimer=null;}});
+  const fail=()=>{
+    if(!satEnabled)return;
+    satSrcIdx++;satTried++;
+    if(satTried>3){
+      satSrcIdx=0;
+      toast('Impossible de charger l\u2019image satellite (réseau ou service bloqué).',4200);
+      if(satLayer){map.removeLayer(satLayer);satLayer=null;}
+      return;
+    }
+    toast(s.name+' indisponible — essai de la source suivante…',2600);
+    createSatellite();
+  };
+  satLayer.on('tileerror',()=>{
+    if(satGotTile)return;
+    if(++satErrs>=8)fail();
+  });
+  /* Filet de sécurité : échecs silencieux (aucun tileerror mais rien ne charge) */
+  satTimer=setTimeout(()=>{if(!satGotTile)fail();},7000);
+}
+
+/* ═══════ Utilitaires ═══════ */
+function toast(msg,ms=2600){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),ms);}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function trameHttps(u){return String(u||'').replace(/^http:/,'https:');}
+function decodeTxt(s){const d=document.createElement('textarea');d.innerHTML=s||'';return d.value;}
+function pad4(n){return String(n).padStart(4,'0');}
+
+/* ═══════ Visionneuse plein écran (cartes paléogéographiques, fossiles) ═══════ */
+const fsStore=new Map();let fsSeq=0;
+function openFullscreen(key){
+  const item=fsStore.get(key);
+  if(!item)return;
+  $('fsImg').setAttribute('src',item.src);
+  $('fsCaption').innerHTML=item.caption||'';
+  $('fsOverlay').hidden=false;
+}
+function closeFullscreen(){
+  $('fsOverlay').hidden=true;
+  $('fsImg').removeAttribute('src');
+}
+$('fsClose').addEventListener('click',closeFullscreen);
+$('fsOverlay').addEventListener('click',e=>{if(e.target===$('fsOverlay'))closeFullscreen();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('fsOverlay').hidden)closeFullscreen();});
+function fsRegister(src,caption){
+  const key='fs'+(++fsSeq);
+  fsStore.set(key,{src,caption});
+  return ` <button class="fs-btn" title="Agrandir en plein écran" onclick="openFullscreen('${key}')">⤢</button>`;
+}
+function renderPaleoEnv(ep){
+  const env=PALEO_ENV[ep.fr];
+  if(!env)return'';
+  return `<div class="paleo-env">
+    <div class="env-item"><span class="env-k">🌡️ Température moyenne estimée</span><b>${esc(env.temp)}</b>par rapport à aujourd\u2019hui</div>
+    <div class="env-item"><span class="env-k">🌊 Niveau marin approximatif</span><b>${esc(env.sea)}</b>par rapport au niveau actuel</div>
+  </div>`;
+}
+
+const wikiCache=new Map();
+async function wikiSummary(title){
+  if(!title)return null;
+  if(wikiCache.has(title))return wikiCache.get(title);
+  let json=null;
+  try{
+    const r=await fetch(API.wiki+encodeURIComponent(title));
+    if(r.ok)json=await r.json();
+  }catch{}
+  wikiCache.set(title,json);
+  return json;
+}
+function renderWikiBlock(w){
+  if(!w||!w.extract)return'';
+  const img=w.thumbnail?`<img src="${esc(w.thumbnail.source)}" alt="" loading="lazy">`:'';
+  const text=w.extract.length>230?w.extract.slice(0,230)+'…':w.extract;
+  return `<div class="wiki-block">${img}<div class="w-text"><a href="https://fr.wikipedia.org/wiki/${encodeURIComponent(w.title||'')}" target="_blank">${esc(w.title)}</a><br>${esc(text)}</div></div>`;
+}
+
+/* ═══════ Recherche de lieu (BAN) ═══════ */
+const searchInput=$('searchInput'),searchResults=$('searchResults');
+let searchTimer=null;
+searchInput.addEventListener('input',()=>{
+  clearTimeout(searchTimer);
+  const q=searchInput.value.trim();
+  if(q.length<3){searchResults.classList.remove('show');return;}
+  searchTimer=setTimeout(async()=>{
+    try{
+      const j=await (await fetch(`${API.ban}/search/?${new URLSearchParams({q,limit:6})}`)).json();
+      const f=j.features||[];
+      if(!f.length){searchResults.classList.remove('show');return;}
+      searchResults.innerHTML=f.map((x,i)=>`<div class="search-result-item" data-i="${i}"><div class="label">${esc(x.properties.label)}</div><div class="context">${esc(x.properties.context||'')}</div></div>`).join('');
+      searchResults.classList.add('show');
+      searchResults.querySelectorAll('.search-result-item').forEach(el=>{
+        el.addEventListener('click',()=>{
+          const x=f[+el.dataset.i],[lng,lat]=x.geometry.coordinates;
+          searchResults.classList.remove('show');searchInput.value=x.properties.label;
+          map.flyTo([lat,lng],13,{duration:1.1});
+          setTimeout(()=>analyze({lat,lng}),1150);
+        });
+      });
+    }catch{searchResults.classList.remove('show');}
+  },350);
+});
+document.addEventListener('click',e=>{if(!e.target.closest('.search-container'))searchResults.classList.remove('show');});
+
+/* ═══════ Onglets ═══════ */
+const TABS=['formation','legend'];
+const TAB_BTN={formation:'tabBtnFormation',legend:'tabBtnLegend'};
+const TAB_PANE={formation:'paneFormation',legend:'paneLegend'};
+function setTab(which){
+  if(!TABS.includes(which))return;
+  for(const t of TABS){
+    $(TAB_BTN[t]).classList.toggle('active',t===which);
+    $(TAB_PANE[t]).classList.toggle('active',t===which);
+  }
+}
+for(const t of TABS)$(TAB_BTN[t]).addEventListener('click',()=>setTab(t));
+
+/* ═══════ Onglets en haut de la carte (notice / paléogéographie / fossiles)
+   Chargés à la demande : tant qu'on ne les ouvre pas, aucune requête n'est
+   faite, ce qui évite d'encombrer la barre de droite (rendus paresseux). ═══════ */
+const TOP_TABS=[
+  {id:'notice',  title:'📖 Notice explicative', render:renderNoticePane,  hint:'Cliquez sur la carte, puis ouvrez cet onglet pour charger la notice explicative de la coupure.'},
+  {id:'paleo',   title:'🗺️ Paléogéographie',   render:renderPaleoPane,   hint:'Cliquez sur la carte, puis ouvrez cet onglet pour générer la carte paléogéographique de la formation.'},
+  {id:'fossiles',title:'🦕 Fossiles',           render:renderFossilesPane,hint:'Cliquez sur la carte, puis ouvrez cet onglet pour identifier les espèces fossiles caractéristiques.'}
+];
+const tabState={loaded:false,ctx:null,dirty:{notice:false,paleo:false,fossiles:false},current:null};
+function topTab(t){return TOP_TABS.find(x=>x.id===t);}
+const TAB_PANE_MAP={notice:'paneNotice',paleo:'panePaleo',fossiles:'paneFossiles'};
+async function openTopTab(t){
+  const id=TAB_PANE_MAP[t],def=topTab(t);
+  if(!def)return;
+  if(tabState.current===t){hideTopPanel();return;}
+  tabState.current=t;
+  document.querySelectorAll('.top-tab').forEach(b=>b.classList.toggle('active',b.dataset.pane===t));
+  document.querySelectorAll('.toppane').forEach(p=>p.classList.remove('active'));
+  $(id).classList.add('active');
+  $('topPanelTitle').textContent=def.title.replace(/^[^ ]+ /,'');
+  $('topPanel').hidden=false;
+  await refreshTopTab(t);
+}
+async function refreshTopTab(t){
+  const id=TAB_PANE_MAP[t],def=topTab(t);
+  if(!tabState.loaded){
+    $(id).innerHTML='<div class="placeholder">'+def.hint+'</div>';
+    return;
+  }
+  if(!tabState.dirty[t])return; /* déjà rendu pour cette analyse */
+  try{
+    tabState.dirty[t]=false;
+    await def.render(tabState.ctx);
+    $(TAB_PANE_MAP[t]).classList.add('active');
+    document.getElementById('topTab'+cap(t)).classList.add('ready');
+  }catch(e){
+    $(id).innerHTML='<div class="placeholder">⚠️ Erreur de chargement ('+esc(e.message)+')</div>';
+  }
+}
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1);}
+function hideTopPanel(){
+  tabState.current=null;
+  $('topPanel').hidden=true;
+  document.querySelectorAll('.top-tab').forEach(b=>b.classList.remove('active'));
+}
+document.querySelectorAll('.top-tab').forEach(b=>b.addEventListener('click',()=>openTopTab(b.dataset.pane)));
+$('topPanelClose').addEventListener('click',hideTopPanel);
+L.DomEvent.disableClickPropagation($('topTabs'));
+L.DomEvent.disableClickPropagation($('topPanel'));
+L.DomEvent.disableScrollPropagation($('topPanel'));
+
+/* ═══════ Requêtes services BRGM ═══════ */
+function gfiUrl(latlng,W=257,H=257){
+  const d=0.02;
+  const p=new URLSearchParams({
+    REQUEST:'GetFeatureInfo',SERVICE:'WMS',VERSION:'1.1.1',
+    LAYERS:'SCAN_GEOL50',QUERY_LAYERS:'SCAN_GEOL50',
+    SRS:'EPSG:4326',
+    BBOX:[latlng.lng-d,latlng.lat-d,latlng.lng+d,latlng.lat+d].map(v=>v.toFixed(6)).join(','),
+    WIDTH:String(W),HEIGHT:String(H),X:String((W-1)>>1),Y:String((H-1)>>1),
+    STYLES:'',FORMAT:'image/png',INFO_FORMAT:'text/xml',FEATURE_COUNT:'10'
+  });
+  return `${API.gfi}?${p}`;
+}
+async function fetchGfi(latlng){
+  const r=await fetch(gfiUrl(latlng));
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const doc=new DOMParser().parseFromString(await r.text(),'text/xml');
+  return [...doc.getElementsByTagNameNS('*','SCAN_GEOL50_feature')].map(f=>{
+    const g=t=>{const n=f.getElementsByTagName(t)[0];return n?decodeTxt(n.textContent.trim()):null;};
+    return {notation:g('notation'),description:g('description'),carte:g('carte'),nom:g('nom')};
+  });
+}
+function custoBboxUrl(latlng,d=0.02){
+  return `${API.custo}?SRS=EPSG:4326&TYPE=legende&FORMAT=json&LAYER=C50_S_FGEOL&BBOX=${[latlng.lng-d,latlng.lat-d,latlng.lng+d,latlng.lat+d].map(v=>v.toFixed(6)).join(',')}`;
+}
+async function fetchCusto(latlng,d=0.02){
+  const r=await fetch(custoBboxUrl(latlng,d));
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  return await r.json();
+}
+async function fetchNoticeList(latlng,d=0.05){
+  const r=await fetch(`${API.custo}?SRS=EPSG:4326&TYPE=notice&FORMAT=json&LAYER=C50_S_FGEOL&BBOX=${[latlng.lng-d,latlng.lat-d,latlng.lng+d,latlng.lat+d].map(v=>v.toFixed(6)).join(',')}`);
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();return j.notices||[];
+}
+async function fetchSheet(latlng){
+  const d=0.01;
+  const p=new URLSearchParams({
+    SERVICE:'WFS',VERSION:'1.1.0',REQUEST:'GetFeature',
+    TYPENAME:'ms:SCAN_F_GEOL50_CATALOG',MAXFEATURES:'1',
+    BBOX:`${(latlng.lat-d).toFixed(5)},${(latlng.lng-d).toFixed(5)},${(latlng.lat+d).toFixed(5)},${(latlng.lng+d).toFixed(5)},EPSG:4326`
+  });
+  const r=await fetch(`${API.wfsCatalog}?${p}`);
+  const doc=new DOMParser().parseFromString(await r.text(),'text/xml');
+  const ms=doc.getElementsByTagNameNS('http://mapserver.gis.umn.edu/mapserver','SCAN_F_GEOL50_CATALOG')[0];
+  if(!ms)return null;
+  const g=t=>{const n=ms.getElementsByTagName(t)[0];return n?n.textContent.trim():null;};
+  return {numero:g('numero'),nom:g('nom')};
+}
+function parseWkt(wkt){
+  if(!wkt)return[];
+  const s=wkt.trim();
+  let polys=[];
+  const body=s.replace(/^MULTIPOLYGON/i,'').replace(/^POLYGON/i,'').trim();
+  const ringRe=/\(\(([^()]*)\)\)/g;
+  let m;
+  while((m=ringRe.exec(body))!==null){
+    const pts=m[1].trim().split(',').map(p=>{
+      const a=p.trim().split(/\s+/);return [parseFloat(a[1]),parseFloat(a[0])];
+    }).filter(p=>isFinite(p[0])&&isFinite(p[1]));
+    if(pts.length>2)polys.push(pts);
+  }
+  return polys;
+}
+async function fetchFormationGeometry(latlng,d,sheet,code){
+  try{
+    const url=`${API.custo}?SRS=EPSG:4326&TYPE=geometrie&FORMAT=json&LAYER=C50_S_FGEOL&FINESSE=50&BBOX=${[latlng.lng-d,latlng.lat-d,latlng.lng+d,latlng.lat+d].map(v=>v.toFixed(6)).join(',')}&SHEET=${sheet}&CODE=${code}`;
+    const r=await fetch(url);
+    if(!r.ok)return[];
+    const j=await r.json();
+    let polys=[];
+    (Array.isArray(j)?j:[]).forEach(it=>{parseWkt(it.geometry).forEach(p=>polys.push(p));});
+    return polys;
+  }catch{return[];}
+}
+async function reverseCommune(latlng){
+  try{
+    const j=await (await fetch(`${API.ban}/reverse/?lon=${latlng.lng}&lat=${latlng.lat}`)).json();
+    return j.features&&j.features.length?j.features[0].properties.city:'';
+  }catch{return'';}
+}
+
+/* ═══════ Extraction scientifique ═══════ */
+function detectEpochs(text){
+  const t=String(text||'').toLowerCase();
+  const matches=[];
+  for(const ep of EPOCHS){
+    const m=t.match(new RegExp(ep.rx,'i'));
+    if(m)matches.push({ep,len:m[0].length});
+  }
+  matches.sort((a,b)=>b.len-a.len);
+  const kept=[];
+  for(const {ep} of matches){
+    if(!kept.find(k=>k.fr.includes(ep.fr)||ep.fr.includes(k.fr)))kept.push(ep);
+  }
+  return kept;
+}
+function detectLithos(text){
+  const t=String(text||'').toLowerCase();
+  return LITHO.filter(l=>{try{return new RegExp(l.rx,'i').test(t);}catch{return false;}});
+}
+
+/* ═══════ Images de fossiles (Wikimedia Commons, CORS ouvert) ═══════ */
+const fossilImgCache=new Map();
+async function fossilImage(name){
+  if(fossilImgCache.has(name))return fossilImgCache.get(name);
+  let found=null;
+  try{
+    const params=new URLSearchParams({
+      action:'query',generator:'search',format:'json',origin:'*',
+      gsrsearch:`${name} fossil`,gsrnamespace:'6',gsrlimit:'6',
+      prop:'imageinfo',iiprop:'url|mime',iiurlwidth:'320'
+    });
+    const j=await (await fetch('https://commons.wikimedia.org/w/api.php?'+params)).json();
+    const pages=j.query&&j.query.pages?Object.values(j.query.pages):[];
+    pages.sort((a,b)=>(a.index||0)-(b.index||0));
+    for(const p of pages){
+      const ii=p.imageinfo&&p.imageinfo[0];
+      if(ii&&ii.thumburl&&/^image\//.test(ii.mime||'')){
+        found={thumb:ii.thumburl,full:ii.url||ii.thumburl,desc:ii.descriptionurl,title:p.title.replace(/^File:/,'')};
+        break;
+      }
+    }
+  }catch{}
+  fossilImgCache.set(name,found);
+  return found;
+}
+async function renderSpeciesGrid(species){
+  if(!species||!species.length)return'';
+  const list=species.slice(0,8);
+  const imgs=await Promise.all(list.map(sp=>fossilImage(sp.n)));
+  let html=`<div class="sci-sub" style="margin-top:10px">🦕 Espèces fossiles caractéristiques</div><div class="species-grid">`;
+  list.forEach((sp,i)=>{
+    const img=imgs[i];
+    const fsBtn=img?fsRegister(img.full,`<b>${esc(sp.n)}</b> — ${esc(sp.c)}<br>${esc(sp.d)}<br><span class="mini" style="color:#9fc4b2">Crédit : Wikimedia Commons</span>`):'';
+    const imgHtml=img
+      ?`<img src="${esc(img.thumb)}" alt="${esc(sp.n)}" loading="lazy" onerror="this.outerHTML='<div class=&quot;s-img-loading&quot;>image indisponible</div>'">`
+      :`<div class="s-img-loading">🔍 image indisponible</div>`;
+    const credit=img?`<div class="s-credit"><a href="${esc(img.desc)}" target="_blank" rel="noopener">✒ Wikimedia</a></div>`:'';
+    html+=`<div class="specie-card" title="${esc(sp.d)}">${imgHtml}${fsBtn}<div class="s-body"><div class="s-name">${esc(sp.n)}</div><div class="s-common">${esc(sp.c)}</div><div class="s-desc">${esc(sp.d)}</div></div>${credit}</div>`;
+  });
+  return html+`</div>`;
+}
+
+/* ═══════ Carte paléogéographique simplifiée (service GPlates) ═══════ */
+const palCoastCache=new Map();
+async function fetchReconstructedCoasts(tMa){
+  if(palCoastCache.has(tMa))return palCoastCache.get(tMa);
+  let geo=null;
+  try{
+    const ctrl=new AbortController(),to=setTimeout(()=>ctrl.abort(),12000);
+    const r=await fetch(`https://gws.gplates.org/reconstruct/static_polygons/?time=${tMa}&return_geojson`,{signal:ctrl.signal});
+    clearTimeout(to);
+    if(r.ok)geo=await r.json();
+  }catch{}
+  palCoastCache.set(tMa,geo);
+  return geo;
+}
+async function fetchPaleoPoint(latlng,tMa){
+  try{
+    const pts=encodeURIComponent(JSON.stringify([[+latlng.lng.toFixed(3),+latlng.lat.toFixed(3)]]));
+    const r=await fetch(`https://gws.gplates.org/reconstruct/reconstruct_points/?time=${tMa}&points=${pts}`);
+    if(!r.ok)return null;
+    const j=await r.json();
+    return j.coordinates&&j.coordinates[0]?j.coordinates[0]:null;
+  }catch{return null;}
+}
+function drawPaleoMap(coastGeo,sitePt,epochFr,tMa){
+  const W=720,H=360;
+  const cv=document.createElement('canvas');
+  cv.width=W;cv.height=H;
+  const ctx=cv.getContext('2d');
+  const proj=(lon,lat)=>[(lon+180)/360*W,(90-lat)/180*H];
+  ctx.fillStyle='#0e3a5d';ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(255,255,255,0.10)';ctx.lineWidth=0.6;
+  for(let lon=-150;lon<=180;lon+=30){const[x]=proj(lon,0);ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let lat=-60;lat<=60;lat+=30){const[,y]=proj(0,lat);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  const coasts=(coastGeo&&coastGeo.features)||[];
+  ctx.fillStyle='#9dc48a';ctx.strokeStyle='#3f5d3a';ctx.lineWidth=0.7;
+  for(const f of coasts){
+    const g=f.geometry||{};
+    let rings=[];
+    if(g.type==='Polygon')rings=g.coordinates||[];
+    else if(g.type==='MultiPolygon')(g.coordinates||[]).forEach(p=>rings.push(...p));
+    for(const ring of rings){
+      ctx.beginPath();
+      ring.forEach((pt,i)=>{
+        const[x,y]=proj(pt[0],pt[1]);
+        if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+      });
+      ctx.closePath();ctx.fill();ctx.stroke();
+    }
+  }
+  if(sitePt){
+    const[x,y]=proj(sitePt[0],sitePt[1]);
+    ctx.fillStyle='rgba(201,38,38,0.35)';
+    ctx.beginPath();ctx.arc(x,y,9,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#c92626';
+    ctx.beginPath();ctx.arc(x,y,4.5,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#fff';ctx.lineWidth=1.2;ctx.stroke();
+    ctx.font='bold 12px sans-serif';ctx.fillStyle='#fff';
+    ctx.shadowColor='rgba(0,0,0,0.8)';ctx.shadowBlur=4;
+    ctx.fillText('⭐ Votre site',x+12,y+4);
+    ctx.shadowBlur=0;
+  }
+  ctx.font='bold 13px sans-serif';ctx.fillStyle='rgba(255,255,255,0.92)';
+  ctx.fillText(`Paléogéographie — ${epochFr} (−${tMa} Ma, continents reconstruits)`,8,H-10);
+  return cv.toDataURL('image/png');
+}
+async function buildPaleoMap(latlng,ep){
+  if(ep.tMa==null||ep.tMa<5)return'';
+  const[geo,sitePt]=await Promise.all([fetchReconstructedCoasts(ep.tMa),fetchPaleoPoint(latlng,ep.tMa)]);
+  if(!geo||!geo.features||!geo.features.length){
+    return`<div class="sci-sub" style="margin-top:10px">🗺️ Carte paléogéographique</div>
+      <div class="mini">Service GPlates injoignable — <a href="https://gplates.org" target="_blank">gplates.org</a> pour les reconstructions.</div>`;
+  }
+  const src=drawPaleoMap(geo,sitePt,ep.fr,Math.abs(ep.tMa));
+  return`<div class="sci-sub" style="margin-top:10px">🗺️ Position des continents ${ep.tMa===0?'à nos jours':`il y a ${Math.abs(ep.tMa)} Ma`}</div>
+    <div class="mini" style="margin-bottom:4px">Carte simplifiée : traits de côtes reconstruits par le modèle MERDITH2021 (service GPlates); la position de votre site est replacée sur la plaque qui la portait.</div>
+    <div class="palmap-box"><img src="${src}" alt="Carte paléogéographique ${esc(ep.fr)}"></div>`;
+}
+
+/* ═══════ Rendu des panneaux ═══════ */
+function setReady(t,msg){
+  const b=$('topTab'+cap(t));
+  if(b){b.classList.add('ready');if(msg)b.title=b.textContent.trim()+' — '+msg;}
+}
+function clearReady(){
+  for(const t of ['notice','paleo','fossiles']){
+    const b=$('topTab'+cap(t));
+    if(b){b.classList.remove('ready');b.title='';}
+  }
+}
+function paneLoading(id,label){
+  $(id).innerHTML=`<div class="placeholder"><span class="spinner"></span>${label||'Chargement…'}</div>`;
+}
+
+async function renderFormationPane(ctx){
+  const{hit,commune,latlng}=ctx;
+  let html=`<div class="card"><h4>📍 Localisation</h4><div class="body">
+    <div class="unit-title">${esc(commune||'Point sélectionné')}</div>
+    <table class="kv">
+      <tr><td>Coordonnées</td><td>${latlng.lat.toFixed(5)}, ${latlng.lng.toFixed(5)}</td></tr>
+      ${ctx.sheet?`<tr><td>Coupure 1/50 000</td><td><b>${esc(ctx.sheet.nom||'')}</b> (n° ${esc(pad4(ctx.sheet.numero||''))})</td></tr>`:''}
+      ${hit?`<tr><td>Carte</td><td>${esc(hit.nom||'')} — n° ${esc(pad4(hit.carte||''))}</td></tr>`:''}
+    </table></div></div>`;
+  if(!hit){
+    html+=`<div class="card"><h4>⚠️ Formation</h4><div class="body">
+      <div class="mini">Aucune formation 1/50 000 reconnue à ce point (limite de couverture des cartes numérisées, mer ou zone sans carte).</div>
+      <a class="btn btn-info" href="https://infoterre.brgm.fr/viewer/MainTileForward.do" target="_blank" rel="noopener">Ouvrir le visualiseur officiel InfoTerre</a>
+      <a class="btn btn-outline" href="https://fr.wikipedia.org/w/index.php?search=${encodeURIComponent('Géologie '+(commune||'France'))}" target="_blank" rel="noopener">Wikipédia : géologie locale</a>
+    </div></div>`;
+    $('paneFormation').innerHTML=html;
+    const noCard='<div class="placeholder">Aucune formation reconnue à ce point.</div>';
+    ['paneNotice','panePaleo','paneFossiles'].forEach(pid=>{
+      if($(pid))$(pid).innerHTML=noCard;
+      tabState.dirty[pid==='paneNotice'?'notice':pid==='panePaleo'?'paleo':'fossiles']=false;
+    });
+    return;
+  }
+  const desc=hit.description||'';
+  const epochs=detectEpochs(desc);
+  const lithos=detectLithos(desc);
+  const unit=ctx.unitMatch;
+  html+=`<div class="card"><h4>🪨 Formation géologique (1/50 000)</h4><div class="body">
+    <span class="notation-badge">${esc(hit.notation||'—')}</span>
+    <div class="mini" style="margin-top:6px">${esc(desc)}</div>`;
+  if(unit){
+    html+=`<div class="sci-sub">Image de légende</div>
+      <div style="display:flex;gap:10px;align-items:center">
+        <img class="motif-img" src="${trameHttps(unit.motif)}" alt="motif ${esc(unit.notation)}">
+        <span class="mini">Motif de la formation sur la carte (service « trame » InfoTerre)</span>
+      </div>`;
+  }
+  html+=`</div></div>`;
+  if(lithos.length){
+    html+=`<div class="card"><h4>🧱 Lithologie</h4><div class="body">`;
+    for(const l of lithos){
+      const w=await wikiSummary(l.wiki);
+      html+=`<span class="lith-chip" style="background:${l.color}">${esc(l.nom)}</span>
+        <div class="mini" style="margin:4px 0 6px 0">${esc(l.desc)}</div>
+        ${w?renderWikiBlock(w):''}`;
+    }
+    html+=`</div></div>`;
+  }
+  if(epochs.length){
+    html+=`<div class="card"><h4>⏳ Ères géologiques détectées</h4><div class="body">
+      <div class="mini">${epochs.map(e=>`<span class="age-badge" style="background:${e.color}">${esc(e.fr)} — ${e.ma}</span>`).join(' ')}</div>
+      <div class="mini" style="margin-top:8px">Ouvrez les onglets <b>🗺️ Paléogéographie</b> et <b>🦕 Fossiles</b> pour le détail scientifique de chaque ère.</div>
+    </div></div>`;
+  }
+  if(unit&&unit.code!=null&&hit.carte){
+    const polys=await fetchFormationGeometry(latlng,0.05,hit.carte,unit.code);
+    if(polys.length){
+      if(formationHl)map.removeLayer(formationHl);
+      formationHl=L.polygon(polys,{color:'#c9a227',weight:2.5,fillColor:'#c9a227',fillOpacity:0.15}).addTo(map);
+      html+=`<div class="card"><h4>🔶 Contour de la formation</h4><div class="body"><div class="mini">Le polygone de la formation cliquée est surligné sur la carte (jaune).</div>
+      <button class="btn btn-outline" id="btnZoomForm">🔍 Zoomer sur la formation</button></div></div>`;
+    }
+  }
+  $('paneFormation').innerHTML=html;
+  const zf=$('btnZoomForm');
+  if(zf&&formationHl)zf.addEventListener('click',()=>map.fitBounds(formationHl.getBounds(),{padding:[20,20]}));
+  return{epochs};
+}
+
+async function renderNoticePane(ctx){
+  const{hit}=ctx;
+  if(!hit){$('paneNotice').innerHTML='<div class="placeholder">Cliquez sur un point couvert par une carte 1/50 000.</div>';return;}
+  const unit=ctx.unitMatch;
+  const noticeUrl=unit&&unit.notice_url?unit.notice_url:(ctx.notices&&ctx.notices.length?ctx.notices[0].url:null);
+  const pane=$('paneNotice');
+  if(!noticeUrl){pane.innerHTML='<div class="placeholder">Aucune notice explicative associée à cette coupure.</div>';return;}
+  const sheetNo=(hit.carte||'').toString().replace(/^0+/,'');
+  const httpUrl=noticeUrl.replace(/^https:/,'http:');
+  const list=(ctx.notices||[]).map(n=>`<a class="btn btn-outline" style="margin-top:6px" href="${esc(String(n.url).replace(/^https:/,'http:'))}" target="_blank" rel="noopener">📄 Notice ${esc(n.nom||'')}</a>`).join('');
+  pane.innerHTML=`<div class="card"><h4>📖 Notice explicative — feuille n° ${esc(pad4(sheetNo))}</h4><div class="body">
+    <div class="mini">La notice détaillée de la coupure <b>${esc(ctx.sheet&&ctx.sheet.nom||'')}</b> : description officielle des formations, coupes, stratigraphie, hydrogéologie, ressources du sous-sol…</div>
+    <a class="btn btn-notice" href="${esc(httpUrl)}" target="_blank" rel="noopener">📄 Ouvrir la notice ${esc(pad4(sheetNo))} (PDF)</a>
+    <iframe class="notice-frame" src="${esc(httpUrl)}" title="Notice explicative" loading="lazy"></iframe>
+    <div class="notice-note">Si l'aperçu ne s'affiche pas (page servie en HTTP), utilisez le bouton ci-dessus.</div>
+    ${ctx.notices&&ctx.notices.length>1?`<div class="sci-sub">Autres notices près de ce point</div>${list}`:''}
+  </div></div>`;
+}
+
+async function renderPaleoPane(ctx){
+  const{hit,latlng}=ctx;
+  const pane=$('panePaleo');
+  if(!hit){pane.innerHTML='<div class="placeholder">Cliquez sur un point couvert par une carte 1/50 000.</div>';return;}
+  const epochs=detectEpochs(hit.description||'');
+  if(!epochs.length){pane.innerHTML='<div class="placeholder">Aucune ère géologique reconnue dans la description de cette formation.</div>';return;}
+  paneLoading('panePaleo','Génération des cartes paléogéographiques (service GPlates)…');
+  let html='';
+  for(const ep of epochs){
+    const geo=await fetchReconstructedCoasts(ep.tMa);
+    const sitePt=await fetchPaleoPoint(latlng,ep.tMa);
+    let mapHtml;
+    if(geo&&geo.features&&geo.features.length&&ep.tMa!=null){
+      const dataUrl=drawPaleoMap(geo,sitePt,ep.fr,Math.abs(ep.tMa));
+      mapHtml=`<div class="mini" style="margin-top:4px">Carte simplifiée : traits de côtes reconstruits par le modèle MERDITH2021 (service GPlates). Votre site ⭐ est replacé sur la plaque qui le portait. <i>(Survolez l\u2019image pour le plein écran)</i></div>`+
+        renderPaleoEnv(ep)+
+        `<div class="palmap-box"><img src="${dataUrl}" alt="Paléogéographie ${esc(ep.fr)}">${fsRegister(dataUrl,`<b>${esc(ep.fr)}</b> — il y a ${Math.abs(ep.tMa)} Ma · continents reconstruits (modèle MERDITH2021, GPlates)<br>🌡️ ${esc((PALEO_ENV[ep.fr]||{}).temp||'')} · 🌊 ${esc((PALEO_ENV[ep.fr]||{}).sea||'')}`)}</div>`;
+    }else{
+      mapHtml=`<div class="mini" style="margin-top:8px">Carte de reconstruction indisponible pour cette ère — voir <a href="https://gplates.org" target="_blank">gplates.org</a>.</div>`;
+    }
+    html+=`<div class="card"><h4>🗺️ ${esc(ep.fr)} — ${ep.ma}</h4><div class="body">
+      <span class="age-badge" style="background:${ep.color}">${esc(ep.fr)}</span>
+      <div class="mini" style="margin-top:6px"><b>🌍 Contexte paléogéographique :</b> ${esc(ep.paleo)}</div>
+      ${mapHtml}
+    </div></div>`;
+    pane.innerHTML=html+`<div class="placeholder"><span class="spinner"></span>Génération suivante…</div>`;
+  }
+  pane.innerHTML=html;
+}
+
+async function renderFossilesPane(ctx){
+  const{hit}=ctx;
+  const pane=$('paneFossiles');
+  if(!hit){pane.innerHTML='<div class="placeholder">Cliquez sur un point couvert par une carte 1/50 000.</div>';return;}
+  const epochs=detectEpochs(hit.description||'');
+  if(!epochs.length){pane.innerHTML='<div class="placeholder">Aucune ère géologique reconnue dans la description de cette formation.</div>';return;}
+  paneLoading('paneFossiles','Recherche des espèces fossiles et de leurs images (Wikimedia)…');
+  let html='';
+  for(const ep of epochs){
+    const grid=await renderSpeciesGrid(ep.species);
+    html+=`<div class="card"><h4>🦕 Fossiles — ${esc(ep.fr)} (${ep.ma})</h4><div class="body">
+      <div class="mini"><b>Faunes/flores caractéristiques :</b> ${esc(ep.fossils)}</div>
+      ${grid}
+    </div></div>`;
+    pane.innerHTML=html;
+  }
+  pane.innerHTML=html;
+}
+
+async function renderAnalysis(ctx){
+  clearReady();
+  tabState.loaded=true;tabState.ctx=ctx;
+  const hasHit=!!ctx.hit;
+  tabState.dirty.notice=hasHit;tabState.dirty.paleo=hasHit;tabState.dirty.fossiles=hasHit;
+  try{
+    await renderFormationPane(ctx);
+  }catch(e){toast('Erreur de rendu : '+e.message,4000);}
+}
+
+/* ═══════ Pipeline d'analyse au clic ═══════ */
+async function analyze(latlng){
+  setTab('formation');
+  if(clickMarker)map.removeLayer(clickMarker);
+  clickMarker=L.circleMarker(latlng,{radius:7,color:'#c9a227',weight:3,fillColor:'#fff',fillOpacity:1}).addTo(map);
+  clearReady();
+  tabState.loaded=false;tabState.dirty.notice=tabState.dirty.paleo=tabState.dirty.fossiles=false;
+  paneLoading('paneFormation','Interrogation des services BRGM / InfoTerre…');
+
+  const ctx={latlng,hit:null,sheets:[],unitMatch:null,notices:[],sheet:null,commune:''};
+  try{
+    const [commune,gfi,custo,sheet,noticeList]=await Promise.allSettled([
+      reverseCommune(latlng),
+      fetchGfi(latlng),
+      fetchCusto(latlng,0.02),
+      fetchSheet(latlng),
+      fetchNoticeList(latlng,0.05)
+    ]);
+    ctx.commune=commune.status==='fulfilled'?commune.value:'';
+    ctx.hit=gfi.status==='fulfilled'&&gfi.value.length?gfi.value[0]:null;
+    ctx.sheets=custo.status==='fulfilled'?custo.value:[];
+    ctx.sheet=sheet.status==='fulfilled'?sheet.value:null;
+    ctx.notices=noticeList.status==='fulfilled'?noticeList.value:[];
+
+    if(ctx.hit){
+      const num=String(ctx.hit.carte).replace(/^0+/,'');
+      const sh=ctx.sheets.find(s=>String(s.numero).replace(/^0+/,'')===num);
+      if(sh){
+        ctx.sheet=ctx.sheet||{numero:sh.numero||num,nom:sh.carte};
+        const notation=(ctx.hit.notation||'').split('/')[0].trim();
+        ctx.unitMatch=(sh.formations||[]).find(f=>f.notation===ctx.hit.notation)
+          || (sh.formations||[]).find(f=>f.notation&&f.notation.split('/')[0].trim()===notation)
+          || (sh.formations||[]).find(f=>f.notation==='hydro');
+        if(sh.notice_url&&!ctx.notices.length)ctx.notices=[{nom:sh.carte,url:sh.notice_url}];
+      }
+    }
+  }catch(e){/* chaque service a déjà été capturé */}
+  await renderAnalysis(ctx);
+}
+map.on('click',e=>analyze(e.latlng));
+
+/* ═══════ Légende dynamique (onglet 2) ═══════ */
+$('btnLoadLegend').addEventListener('click',loadLegend);
+async function loadLegend(){
+  const box=$('legendContent');
+  box.innerHTML='<div class="placeholder"><span class="spinner"></span>Chargement de la légende dynamique…</div>';
+  try{
+    const b=map.getBounds(),d=0.0;
+    const bbox=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].map(v=>v.toFixed(5)).join(',');
+    const r=await fetch(`${API.custo}?SRS=EPSG:4326&TYPE=legende&FORMAT=json&LAYER=C50_S_FGEOL&BBOX=${bbox}`);
+    const sheets=await r.json();
+    if(!Array.isArray(sheets)||!sheets.length){
+      box.innerHTML=`<div class="placeholder">Aucune coupure 1/50 000 dans l'étendue visible.<br>Améliorez le zoom sur la France.</div>`;
+      return;
+    }
+    let html=`<div class="mini" style="margin-bottom:10px">📜 <b>${sheets.length}</b> coupure(s) dans l'étendue visible :</div>`;
+    for(const s of sheets){
+      const no=pad4(String(s.numero).replace(/^0+/,''));
+      html+=`<div class="card"><h4>Feuille ${esc(no)} — ${esc(s.carte)}</h4><div class="body">`;
+      (s.formations||[]).forEach(f=>{
+        if(String(f.notation).toLowerCase()==='hydro')return;
+        html+=`<div class="form-row" data-n="${esc(f.notation)}">
+          <img class="motif-img" src="${trameHttps(f.motif)}" alt="">
+          <div><div class="f-notation">${esc(f.notation)}</div>
+          <div class="f-desc">${esc(f.description||'')}</div></div></div>`;
+      });
+      if(s.notice_url){
+        const nu=s.notice_url.replace(/^https:/,'http:');
+        html+=`<a class="btn btn-notice" href="${esc(nu)}" target="_blank" rel="noopener">📄 Notice explicative ${esc(no)} (${esc(s.carte)})</a>`;
+      }
+      html+=`</div></div>`;
+    }
+    box.innerHTML=html;
+    box.querySelectorAll('.form-row').forEach(el=>{
+      el.addEventListener('click',()=>{
+        const n=el.dataset.n;
+        const center=map.getCenter();
+        toast(`Recherche de « ${n} » au centre de la carte…`);
+        setTimeout(()=>analyze(center),300);
+      });
+    });
+  }catch(e){
+    box.innerHTML='<div class="placeholder">⚠️ Service de légende inaccessible. Réessayez.</div>';
+  }
+}
+</script>
+</body>
+</html>
